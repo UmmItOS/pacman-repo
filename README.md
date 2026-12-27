@@ -1,48 +1,45 @@
-# UmmIt Packages
+# UmmItOS pacman repository
 
-This repository contains various packages for UmmItOS with Arch Linux PKGBUILD powered.
+Arch Linux packages for UmmItOS, built by GitHub Actions and served from GitHub Releases.
 
-## Directory Structure
-
-```
-packages/
-├── core-packages/     # Core system packages (empty for now)
-├── pen-packages/      # Penetration testing and security tools
-│   └── ....
-└── ....
-```
-
-## Package Categories
-
-### core-packages/
-
-Core system packages and essential utilities. Currently empty but reserved for future core system packages, such as UmmIt-settings or others, but not finished yet.
-
-### pen-packages/
-
-Penetration testing, security, and forensics tools. This category includes tools used for:
-
-- Password cracking and brute-forcing
-- Network security testing  
-- Digital forensics
-- Security analysis
-
-Packages are usually not included in the official AUR, so we build our own packages.
+> **Preview:** the repository works but has no packages yet.
 
 ## Usage
 
-To build a package as an example:
+Add this to `/etc/pacman.conf`:
+
+```ini
+[ummitos]
+SigLevel = Optional
+Server = https://github.com/UmmItOS/pacman-repo/releases/latest/download
+```
+
+Then sync, list and install:
 
 ```bash
-git clone https://github.com/UmmItOS/packages
-cd pen-packages/bruteforce-luks
+sudo pacman -Syu
+pacman -Sl ummitos
+sudo pacman -S ummitos/<name>
+```
+
+Packages are built for `x86_64` and are not signed yet.
+
+If another repository has a package with the same name, pacman uses the one listed first in `pacman.conf`.
+
+## Adding a package
+
+1. Create `<category>/<name>/PKGBUILD`, for example `pen-packages/foo/PKGBUILD`.
+2. Run `makepkg --printsrcinfo > .SRCINFO` next to it.
+3. Push to `main`. The workflow builds and publishes it.
+
+Bump `pkgver` or `pkgrel` on every change. A version that is already published is not built again.
+
+## Building locally
+
+```bash
+git clone https://github.com/UmmItOS/pacman-repo
+cd pacman-repo/<category>/<name>
 makepkg -si
 ```
 
-## Cleanup package script
-
-To clean up the package directory after building, you can use the provided script:
-
-```bash
-./cleanup.sh
-```
+`./build.sh` builds the whole repository into `out/`. `./cleanup.sh -a` removes build artifacts from package directories.

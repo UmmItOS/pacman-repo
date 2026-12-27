@@ -1,0 +1,58 @@
+name: publish
+
+on:
+  push:
+    branches: [main]
+    paths: ['**/PKGBUILD', build.sh, .github/workflows/publish.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: publish
+
+jobs:
+  # Runs upstream build code, so it never sees a token that can write.
+  build:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          pacman -Syu --noconfirm
+          sed -i '/^OPTIONS=/s/ debug/ !debug/' /etc/makepkg.conf
+          useradd -m build
+          echo 'build ALL=(ALL) NOPASSWD: /usr/bin/pacman' > /etc/sudoers.d/build
+          chown -R build .
+          runuser -u build -- ./build.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: repo
+          path: out/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: repo
+      # Not flagged as a pre-release: releases/latest/download skips those.
+      - run: |
+          gh release view repo >/dev/null 2>&1 ||
+            gh release create repo --latest --title Preview --notes 'Preview of the [ummitos] pacman repository.'
+      # ponytail: --clobber re-uploads everything, upload only new files if the repo grows.
+      # The db goes last so it never points at a package that is not there yet.
+      - run: |
+          shopt -s nullglob
+          for file in *.pkg.tar.zst ummitos.files ummitos.db; do
+            gh release upload repo "$file" --clobber
+          done

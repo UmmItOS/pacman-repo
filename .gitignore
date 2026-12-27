@@ -6,6 +6,7 @@
 *.pkg.tar.zst
 pkg/
 src/
+out/
 
 # Makepkg artifacts
 *.log

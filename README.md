@@ -17,7 +17,7 @@ Server = https://github.com/UmmItOS/pacman-repo/releases/latest/download
 Then sync, list and install:
 
 ```bash
-sudo pacman -Syu
+sudo pacman -Sy
 pacman -Sl ummitos
 sudo pacman -S ummitos/<name>
 ```

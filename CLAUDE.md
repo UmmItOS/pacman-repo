@@ -4,45 +4,58 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-The `[ummitos]` pacman repository: Arch Linux `PKGBUILD`s that GitHub Actions builds and serves from GitHub Releases. Each package lives in `<category>/<name>/`. There are no packages yet.
+The `[ummitos]` pacman repository for UmmItOS: Arch Linux `PKGBUILD`s that GitHub Actions builds for `x86_64` and serves, unsigned, from GitHub Releases. There are no packages yet.
 
-- `pen-packages/` — penetration testing, security, and forensics tools (not present yet).
-- `core-packages/` — reserved for core system packages (not present yet).
-
-## Publishing
-
-- A push to `main` that touches a `PKGBUILD` runs `.github/workflows/publish.yml`: `build.sh` builds into `out/`, then the files go to the `repo` release.
-- Bump `pkgver` or `pkgrel` on every PKGBUILD change. `build.sh` reuses a version that is already published.
-- Never flag the release as a pre-release: users' `Server` URL is `releases/latest/download`, which skips those.
-- The db file name must match the `[ummitos]` section name in `pacman.conf`.
+Packages live in `<category>/<name>/`. Planned categories: `pen-packages/` (penetration testing, security, forensics) and `core-packages/` (core system packages).
 
 ## Commands
 
 ```bash
-# Build + install a single package (run from inside its directory)
-cd <category>/<name>
+# Build + install one package (from inside its directory)
 makepkg -si
 
-# Regenerate .SRCINFO after editing a PKGBUILD (required, keep it in sync)
-makepkg --printsrcinfo > .SRCINFO
-
-# Refresh source checksums after bumping pkgver/source
+# After editing a PKGBUILD: refresh checksums, then regenerate .SRCINFO
 updpkgsums
+makepkg --printsrcinfo > .SRCINFO
 
 # Build the whole repository into out/, as CI does
 ./build.sh
 
-# Remove build artifacts (pkg/, src/, tarballs). -a recurses all packages, -d dry-run
-./cleanup.sh <dir>
+# Lint
+shellcheck build.sh
+
+# Remove build artifacts from package directories (-a all, -d dry run, -f no prompt)
 ./cleanup.sh -a
 ```
 
+There is no test suite. To check that pacman can read the result of `./build.sh`, without root and without touching the system database:
+
+```bash
+T=$(mktemp -d); mkdir "$T/db"
+printf '[options]\nArchitecture = auto\n[ummitos]\nSigLevel = Optional\nServer = file://%s/out\n' "$PWD" > "$T/pacman.conf"
+fakeroot pacman -Sy --config "$T/pacman.conf" --dbpath "$T/db" --logfile /dev/null --disable-sandbox
+pacman -Sl ummitos --config "$T/pacman.conf" --dbpath "$T/db"
+```
+
+## How publishing works
+
+A push to `main` that touches a `PKGBUILD`, `build.sh` or the workflow runs `.github/workflows/publish.yml`. It has two jobs:
+
+1. `build` runs `build.sh` in an Arch container. It executes upstream code, so it must never get a write token.
+2. `publish` uploads `out/` to the single release tagged `repo`, with the database last so it never lists a missing package.
+
+Rules that follow from this:
+
+- **Bump `pkgver` or `pkgrel` on every PKGBUILD change.** `build.sh` downloads a version that is already published instead of building it, so an unbumped change is never released.
+- `build.sh` only finds `*/*/PKGBUILD`. Any other depth is silently skipped.
+- Keep the `repo` release, and never flag it as a pre-release. Users' `Server` URL is `releases/latest/download`, which skips pre-releases.
+- `ummitos.db` must match the `[ummitos]` section name in users' `pacman.conf`.
+- Deleting a package directory drops it from the database, but its old files stay in the release until removed by hand.
+
 ## Package conventions
 
-Each package directory contains exactly a `PKGBUILD` and a `.SRCINFO`. When adding or changing a package:
-
-- Maintainer line is `# Maintainer: UmmIt <git@ummit.dev>`.
-- `source=` pulls a versioned upstream tarball; `sha256sums=` must match (use `updpkgsums`).
-- `.SRCINFO` is generated, not hand-edited — regenerate it whenever the PKGBUILD changes.
-- Kali-sourced packages extract into `$pkgname-kali-$pkgver-0kali1`, not the usual `$pkgname-$pkgver` — mind the `cd` path in `build`/`check`/`package`.
-- `check()` is intentionally minimal or skipped where upstream tests are slow/absent; don't add heavy test runs.
+- A package directory holds only a `PKGBUILD` and its generated `.SRCINFO`. Never edit `.SRCINFO` by hand.
+- The first line is `# Maintainer: <name> <email>`, taken from `git config user.name` and `user.email`.
+- `source=` pulls a versioned upstream tarball, and `sha256sums=` must match it.
+- Kali-sourced packages extract into `$pkgname-kali-$pkgver-0kali1`, not the usual `$pkgname-$pkgver`. Mind the `cd` path in `build`/`check`/`package`.
+- Keep `check()` minimal, or skip it where upstream tests are slow or absent.

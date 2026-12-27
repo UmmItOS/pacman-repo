@@ -49,10 +49,13 @@ jobs:
       - run: |
           gh release view repo >/dev/null 2>&1 ||
             gh release create repo --latest --title Preview --notes 'Preview of the [ummitos] pacman repository.'
-      # ponytail: --clobber re-uploads everything, upload only new files if the repo grows.
+      # Never replace a published package: --clobber deletes it first, and users have its checksum.
+      # An interrupted upload leaves an asset that is not "uploaded". That one is replaced.
       # The db goes last so it never points at a package that is not there yet.
       - run: |
           shopt -s nullglob
+          published=$(gh release view repo --json assets --jq '.assets[] | select(.state == "uploaded").name')
           for file in *.pkg.tar.zst ummitos.files ummitos.db; do
+            [[ $file == *.pkg.tar.zst ]] && grep -qxF "$file" <<<"$published" && continue
             gh release upload repo "$file" --clobber
           done

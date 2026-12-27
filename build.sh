@@ -5,24 +5,35 @@ shopt -s nullglob
 cd "$(dirname "$0")"
 
 url=https://github.com/UmmItOS/pacman-repo/releases/latest/download
-export PKGDEST=$PWD/out
-rm -rf out && mkdir out
+export PKGDEST=$PWD/out/new
+rm -rf out && mkdir -p out/new
+
+# Get the published copy of a file. A published file must keep its bytes, because users
+# already have its checksum. So only a 404 means "build it", any other error stops here.
+fetch() {
+    local status
+    status=$(curl -fsSL --retry 3 -o "out/$1" -w '%{http_code}' "$url/$1") && return
+    [[ $status == 404 ]] && return 1
+    echo "cannot tell whether $1 is published (HTTP $status), try again later" >&2
+    exit 1
+}
 
 for pkgbuild in */*/PKGBUILD; do
-    pushd "${pkgbuild%/*}" >/dev/null
-    files=$(makepkg --packagelist)
-    for file in $files; do
-        name=${file##*/}
-        # Reuse the published file: a rebuild has a new checksum and breaks users' pacman cache.
-        curl -fsSL --retry 3 -o "$file" "$url/${name//:/.}" && continue
-        makepkg -sf --noconfirm
-        break
-    done
-    popd >/dev/null
-done
+    # GitHub turns the ':' of an epoch into '.' in asset names, so out/ and the db do too.
+    names=$(cd "${pkgbuild%/*}" && makepkg --packagelist | sed 's|.*/||; s/:/./g')
+    missing=false
+    for name in $names; do fetch "$name" || missing=true; done
+    $missing || continue
 
-# GitHub turns the ':' of an epoch into '.' in asset names, so the db has to match.
-for file in out/*:*; do mv "$file" "${file//:/.}"; done
+    (cd "${pkgbuild%/*}" && makepkg -sf --noconfirm)
+    for file in out/new/*; do
+        name=${file##*/} name=${name//:/.}
+        # pkgver() can change the name, so ask again. A published file wins over the new build.
+        [[ -e out/$name ]] || fetch "$name" || mv "$file" "out/$name"
+    done
+    rm -f out/new/*
+done
+rmdir out/new
 
 cd out
 repo-add ummitos.db.tar.gz ./*.pkg.tar.zst

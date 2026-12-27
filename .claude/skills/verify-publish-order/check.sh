@@ -24,17 +24,28 @@ case $(grep -E '^ *gh release upload ' "$yml" | sed 's/^ *//') in
 'gh release upload repo "$file"') clobber=FALSE ;;
 *) stale "the gh release upload command changed" ;;
 esac
+case $(grep 'continue$' "$yml" | sed 's/^ *//') in
+'[[ $file == *.pkg.tar.zst ]] && grep -qxF "$file" <<<"$published" && continue') skip=TRUE ;;
+'') skip=FALSE ;;
+*) stale "the line that skips published packages changed" ;;
+esac
+[[ $skip == FALSE ]] || grep -qF 'select(.state == "uploaded")' "$yml" || stale "an interrupted upload would count as published"
 case $(grep -A2 'concurrency:' "$yml" | grep -v '^$' | head -2 | tr '\n' ' ') in
 'concurrency: publish jobs: ') serial=TRUE ;;
 '') serial=FALSE ;;
 *) stale "the concurrency setting changed" ;;
 esac
 case $(grep -v '^ *#' "$sh" | grep curl | sed 's/^ *//') in
-'curl -fsSL --retry 3 -o "$file" "$url/${name//:/.}" && continue') reuse=TRUE ;;
+'status=$(curl -fsSL --retry 3 -o "out/$1" -w '"'%{http_code}'"' "$url/$1") && return') reuse=TRUE ;;
 '') reuse=FALSE ;;
 *) stale "the curl line in build.sh changed" ;;
 esac
-echo "from the code: order=<<${order%, }>> clobber=$clobber serial=$serial reuse=$reuse"
+case $(grep -A2 '404 ]]' "$sh" | sed 's/^ *//; s/^echo .*/echo/' | tr '\n' ' ') in
+'[[ $status == 404 ]] && return 1 echo exit 1 ') stop=TRUE ;;
+'') stop=FALSE ;;
+*) stale "the 404 check in build.sh changed" ;;
+esac
+echo "from the code: order=<<${order%, }>> skip=$skip clobber=$clobber serial=$serial reuse=$reuse stop=$stop"
 
 sync=$(sed -n 's/^Sync commit: `\(.*\)`$/\1/p' "$here/SKILL.md")
 git -C "$repo" diff --quiet "$sync" -- "$yml" "$sh" ||
@@ -51,7 +62,7 @@ check() { # <name> <Faults> <rule>...
     local name=$1 faults=$2; shift 2
     {
         printf 'SPECIFICATION Spec\nCHECK_DEADLOCK FALSE\nCONSTANTS\n'
-        printf '  UploadOrder <- Order\n  Clobber = %s\n  Serial = %s\n  Reuse = %s\n  Faults = %s\n' $clobber $serial $reuse "$faults"
+        printf '  UploadOrder <- Order\n  Skip = %s\n  Clobber = %s\n  Serial = %s\n  Reuse = %s\n  Stop = %s\n  Faults = %s\n' $skip $clobber $serial $reuse $stop "$faults"
         for rule; do [[ $rule == NewDbIsComplete ]] && echo "PROPERTY $rule" || echo "INVARIANT $rule"; done
     } > "$work/$name.cfg"
     mkdir "$work/$name.tmp" # TLC unpacks its modules here, so parallel runs must not share it
@@ -60,9 +71,9 @@ check() { # <name> <Faults> <rule>...
 # A tuple cannot be written in a .cfg file, so it goes in a small module.
 printf -- '---- MODULE Model ----\nEXTENDS Publish\nOrder == <<%s>>\n====\n' "${order%, }" > "$work/Model.tla"
 
-promises_faults="NewDbIsComplete FinishedReleaseIsComplete"
-promises_healthy="$promises_faults HealthyRunsSucceed PublishedFileNeverChanges"
-findings="healthy:SyncedUserCanDownload healthy:DbStaysAvailable faults:IdleReleaseKeepsPackages faults:PublishedFileNeverChanges"
+promises_faults="NewDbIsComplete FinishedReleaseIsComplete PublishedFileNeverChanges SyncedUserCanDownload"
+promises_healthy="$promises_faults HealthyRunsSucceed"
+findings="healthy:DbStaysAvailable"
 check promises-faults TRUE $promises_faults &
 check promises-healthy FALSE $promises_healthy &
 for f in $findings; do [[ $f == faults:* ]] && t=TRUE || t=FALSE; check "${f/:/-}" $t "${f#*:}" & done

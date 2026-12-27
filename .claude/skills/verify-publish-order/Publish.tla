@@ -1,14 +1,16 @@
 ------------------------------ MODULE Publish ------------------------------
 (* How publish.yml and build.sh change the GitHub release, one step at a    *)
-(* time, while users sync from it. check.sh reads the first four constants  *)
+(* time, while users sync from it. check.sh reads all constants but Faults  *)
 (* from those two files.                                                    *)
 EXTENDS Naturals, Sequences
 
 CONSTANTS
     UploadOrder,  \* publish.yml: the "for file in ..." loop, "packages" and "db"
+    Skip,         \* publish.yml: the loop skips a package that is already published
     Clobber,      \* publish.yml: gh release upload ... --clobber
     Serial,       \* publish.yml: concurrency: publish
     Reuse,        \* build.sh: curl a published file instead of building it
+    Stop,         \* build.sh: stop on a curl error other than 404
     Faults        \* TRUE: a run can die at any step and a download can fail
 
 Packages == {"a", "b"}
@@ -73,7 +75,10 @@ Gets(r, bytes) ==
 
 DownloadsPublished(r) == Building(r) /\ Reuse /\ Published(r) # 0 /\ Gets(r, Published(r))
 BuildsPackage(r) == Building(r) /\ (~Reuse \/ Published(r) = 0) /\ Gets(r, r)
-DownloadFailsSoBuilds(r) == Faults /\ Building(r) /\ Reuse /\ Published(r) # 0 /\ Gets(r, r)
+DownloadFails(r) ==
+    /\ Faults /\ Building(r) /\ Reuse /\ Published(r) # 0
+    /\ IF Stop THEN End(r, "failed") /\ UNCHANGED <<main, files, db, synced>>
+       ELSE Gets(r, r)
 
 BuildJobEnds(r) ==
     /\ phase[r] = "build" /\ \A p \in Packages : out[r][p].bytes # 0
@@ -90,8 +95,15 @@ Put(r, isUpload) ==
                           IF isUpload THEN out[r][Item(r)].bytes ELSE 0]
          /\ UNCHANGED db
 
+Skips(r) == Skip /\ Item(r) # "db" /\ InRelease(r)
+
+SkipsPublished(r) ==
+    /\ phase[r] = "look" /\ Skips(r)
+    /\ IF Len(todo[r]) = 1 THEN End(r, "done")
+       ELSE todo' = [todo EXCEPT ![r] = Tail(@)] /\ UNCHANGED <<phase, out>>
+    /\ UNCHANGED <<main, files, db, synced>>
 DeletesOldAsset(r) ==
-    /\ phase[r] = "look" /\ InRelease(r) /\ Clobber
+    /\ phase[r] = "look" /\ InRelease(r) /\ ~Skips(r) /\ Clobber
     /\ Put(r, FALSE)
     /\ phase' = [phase EXCEPT ![r] = "upload"]
     /\ UNCHANGED <<main, out, todo, synced>>
@@ -109,7 +121,7 @@ UploadsAsset(r) ==
     /\ UNCHANGED <<main, synced>>
 GitHubRefusesDuplicate(r) ==
     /\ phase[r] = "upload" \/ (phase[r] = "look" /\ ~Clobber)
-    /\ InRelease(r)
+    /\ InRelease(r) /\ (phase[r] = "look" => ~Skips(r))
     /\ End(r, "failed")
     /\ UNCHANGED <<main, files, db, synced>>
 
@@ -128,7 +140,8 @@ Next ==
     \/ \E r \in Runs : RunStarts(r)
     \/ \E r \in Runs : DownloadsPublished(r)
     \/ \E r \in Runs : BuildsPackage(r)
-    \/ \E r \in Runs : DownloadFailsSoBuilds(r)
+    \/ \E r \in Runs : DownloadFails(r)
+    \/ \E r \in Runs : SkipsPublished(r)
     \/ \E r \in Runs : BuildJobEnds(r)
     \/ \E r \in Runs : DeletesOldAsset(r)
     \/ \E r \in Runs : FindsNoOldAsset(r)
@@ -162,9 +175,6 @@ PublishedFileNeverChanges ==
 
 \* A user who synced can download every listed package, at any moment.
 SyncedUserCanDownload == synced # NoDb => \A p \in Packages : Has(synced, p)
-
-\* The same, looking only at moments when no run is active.
-IdleReleaseKeepsPackages == Idle => SyncedUserCanDownload
 
 \* Once there is a database, pacman -Sy always finds one.
 DbStaysAvailable == synced # NoDb => db # NoDb

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Checks the release promises in Publish.tla against the current publish.yml and build.sh.
-# Exit 0: as recorded in SKILL.md. 1: a promise broke or a known finding is gone. 2: could not check.
+# Exit 0: every promise holds. 1: a promise broke. 2: could not check.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(git -C "$here" rev-parse --show-toplevel)
@@ -9,27 +9,21 @@ version=1.7.4 sha=936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e
 stale() { echo "cannot check: $1. Update Publish.tla and check.sh to match the code." >&2; exit 2; }
 
 # Read the design from the code. A shape this does not know stops the check.
-order=
-for item in $(set -f; sed -nE 's/^ *for file in (.*); do$/\1/p' "$yml" | tr -d "\"'"); do
-    case $item in
-    \*.pkg.tar.zst) order+='"packages", ' ;;
-    ummitos.db) order+='"db", ' ;;
-    ummitos.files) ;; # only pacman -F reads it
-    *) stale "the upload loop has an unknown file '$item'" ;;
-    esac
-done
-[[ $order == *packages* && $order == *db* ]] || stale "no upload loop for packages and db in publish.yml"
-case $(grep -E '^ *gh release upload ' "$yml" | sed 's/^ *//') in
-'gh release upload repo "$file" --clobber') clobber=TRUE ;;
-'gh release upload repo "$file"') clobber=FALSE ;;
-*) stale "the gh release upload command changed" ;;
+job=$(sed -n '/^  publish:/,$p' "$yml" | grep -v '^ *#' | sed 's/^ *//')
+case $(grep -A1 '^gh release ' <<<"$job" | grep -v '^for \|^--$' | tr '\n' ' ') in
+*'gh release create "repo-$(date -u +%Y%m%d-%H%M%S)" ./*.pkg.tar.zst ummitos.db ummitos.files \ --latest --notes '*) ;;
+*) stale "the gh release create command changed" ;;
 esac
-case $(grep 'continue$' "$yml" | sed 's/^ *//') in
-'[[ $file == *.pkg.tar.zst ]] && grep -qxF "$file" <<<"$published" && continue') skip=TRUE ;;
-'') skip=FALSE ;;
-*) stale "the line that skips published packages changed" ;;
+case $(grep -cE '^gh ' <<<"$job"):$(grep -E '^(gh release download|cp) ' <<<"$job" | tr '\n' ' ') in
+"2:gh release download --dir old --pattern '*.pkg.tar.zst' cp old/* . ") carry=TRUE ;;
+1:) carry=FALSE ;;
+*) stale "the step that keeps the old packages changed" ;;
 esac
-[[ $skip == FALSE ]] || grep -qF 'select(.state == "uploaded")' "$yml" || stale "an interrupted upload would count as published"
+case $(grep -B1 -A1 'cmp ' <<<"$job" | tr '\n' ' ') in
+'for file in old/*; do [[ ! -e ${file##*/} ]] || cmp "$file" "${file##*/}" done ') compare=TRUE ;;
+' '|'') compare=FALSE ;;
+*) stale "the cmp loop changed" ;;
+esac
 case $(grep -A2 'concurrency:' "$yml" | grep -v '^$' | head -2 | tr '\n' ' ') in
 'concurrency: publish jobs: ') serial=TRUE ;;
 '') serial=FALSE ;;
@@ -45,7 +39,7 @@ case $(grep -A2 '404 ]]' "$sh" | sed 's/^ *//; s/^echo .*/echo/' | tr '\n' ' ') 
 '') stop=FALSE ;;
 *) stale "the 404 check in build.sh changed" ;;
 esac
-echo "from the code: order=<<${order%, }>> skip=$skip clobber=$clobber serial=$serial reuse=$reuse stop=$stop"
+echo "from the code: carry=$carry compare=$compare serial=$serial reuse=$reuse stop=$stop"
 
 sync=$(sed -n 's/^Sync commit: `\(.*\)`$/\1/p' "$here/SKILL.md")
 git -C "$repo" diff --quiet "$sync" -- "$yml" "$sh" ||
@@ -62,21 +56,16 @@ check() { # <name> <Faults> <rule>...
     local name=$1 faults=$2; shift 2
     {
         printf 'SPECIFICATION Spec\nCHECK_DEADLOCK FALSE\nCONSTANTS\n'
-        printf '  UploadOrder <- Order\n  Skip = %s\n  Clobber = %s\n  Serial = %s\n  Reuse = %s\n  Stop = %s\n  Faults = %s\n' $skip $clobber $serial $reuse $stop "$faults"
+        printf '  Carry = %s\n  Compare = %s\n  Serial = %s\n  Reuse = %s\n  Stop = %s\n  Faults = %s\n' $carry $compare $serial $reuse $stop "$faults"
         for rule; do [[ $rule == NewDbIsComplete ]] && echo "PROPERTY $rule" || echo "INVARIANT $rule"; done
     } > "$work/$name.cfg"
     mkdir "$work/$name.tmp" # TLC unpacks its modules here, so parallel runs must not share it
-    (cd "$work" && java -Djava.io.tmpdir="$work/$name.tmp" -XX:+UseParallelGC -Xmx1g -cp "$jar" tlc2.TLC -workers 1 -metadir "$work/$name.states" -config "$name.cfg" Model.tla > "$name.out" 2>&1) || true
+    (cd "$work" && java -Djava.io.tmpdir="$work/$name.tmp" -XX:+UseParallelGC -Xmx1g -cp "$jar" tlc2.TLC -workers 1 -metadir "$work/$name.states" -config "$name.cfg" Publish.tla > "$name.out" 2>&1) || true
 }
-# A tuple cannot be written in a .cfg file, so it goes in a small module.
-printf -- '---- MODULE Model ----\nEXTENDS Publish\nOrder == <<%s>>\n====\n' "${order%, }" > "$work/Model.tla"
-
-promises_faults="NewDbIsComplete FinishedReleaseIsComplete PublishedFileNeverChanges SyncedUserCanDownload"
+promises_faults="NewDbIsComplete FinishedReleaseIsComplete PublishedFileNeverChanges SyncedUserCanDownload DbStaysAvailable"
 promises_healthy="$promises_faults HealthyRunsSucceed"
-findings="healthy:DbStaysAvailable"
 check promises-faults TRUE $promises_faults &
 check promises-healthy FALSE $promises_healthy &
-for f in $findings; do [[ $f == faults:* ]] && t=TRUE || t=FALSE; check "${f/:/-}" $t "${f#*:}" & done
 wait
 
 code=0
@@ -92,15 +81,6 @@ for name in promises-faults promises-healthy; do
     holds) echo "ok     $name: $(grep -oE '[0-9,]+ distinct states' "$work/$name.out" | tail -1)" ;;
     '') echo "ERROR  $name: TLC did not finish, see $name.out"; exit 2 ;;
     *) echo "BROKEN $name: $r"; code=1 ;;
-    esac
-done
-((code == 0)) || exit 1 # the findings mean nothing until the promises hold again
-for f in $findings; do
-    name=${f/:/-} r=$(result "${f/:/-}")
-    case $r in
-    holds) echo "GONE   $name: this finding is fixed, move the rule to the promises"; code=1 ;;
-    '') echo "ERROR  $name: TLC did not finish, see $name.out"; exit 2 ;;
-    *) echo "known  $name" ;;
     esac
 done
 exit $code

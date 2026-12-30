@@ -1,0 +1,19 @@
+# Maintainer: UmmItKin <git@ummit.dev>
+pkgname=apple-fonts
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Downloads SF Pro from Apple and installs it for every user"
+arch=('any')
+url="https://github.com/UmmItOS/apple-font"
+license=('MIT')
+depends=('7zip' 'bash' 'coreutils' 'curl' 'findutils' 'fontconfig')
+install=$pkgname.install
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('24798de909f272e8e63b36c45410b60d3f49a0fd00ed01cbf71dc5aa95e5e6c8')
+
+# Apple does not allow redistribution, so the package holds only the script. Never add the fonts.
+package() {
+  cd "apple-font-$pkgver"
+  install -Dm755 get-sf-pro.sh "$pkgdir/usr/bin/get-sf-pro"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

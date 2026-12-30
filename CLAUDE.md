@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-The `[ummitos]` pacman repository for UmmItOS: Arch Linux `PKGBUILD`s that GitHub Actions builds for `x86_64` and serves, unsigned, from GitHub Releases. There are no packages yet.
+The `[ummitos]` pacman repository for UmmItOS: Arch Linux `PKGBUILD`s that GitHub Actions builds for `x86_64` and serves, unsigned, from GitHub Releases. The only package so far is `core-packages/apple-fonts`, which ships a download script because Apple does not allow redistributing its fonts.
 
 Packages live in `<category>/<name>/`. Planned categories: `pen-packages/` (penetration testing, security, forensics) and `core-packages/` (core system packages).
 
@@ -55,7 +55,7 @@ Rules that follow from this:
 
 ## Package conventions
 
-- A package directory holds only a `PKGBUILD` and its generated `.SRCINFO`. Never edit `.SRCINFO` by hand.
+- A package directory holds only a `PKGBUILD`, its generated `.SRCINFO` and, if needed, a `<pkgname>.install` script. Never edit `.SRCINFO` by hand.
 - The first line is `# Maintainer: <name> <email>`, taken from `git config user.name` and `user.email`.
 - `source=` pulls a versioned upstream tarball, and `sha256sums=` must match it.
 - Kali-sourced packages extract into `$pkgname-kali-$pkgver-0kali1`, not the usual `$pkgname-$pkgver`. Mind the `cd` path in `build`/`check`/`package`.

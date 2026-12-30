@@ -2,7 +2,7 @@
 
 Arch Linux packages for UmmItOS, built by GitHub Actions and served from GitHub Releases.
 
-> **Preview:** the repository works but has no packages yet.
+> **Preview:** the only package so far is `apple-fonts`, which downloads SF Pro from Apple when you install it.
 
 ## Usage
 

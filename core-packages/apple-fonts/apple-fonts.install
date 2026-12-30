@@ -1,0 +1,14 @@
+# pacman keeps the package installed even when this fails, so tell the user how to retry.
+post_install() {
+  get-sf-pro || echo "SF Pro was not installed. To try again, run: sudo get-sf-pro"
+}
+
+post_upgrade() {
+  post_install
+}
+
+# The fonts are downloaded, so pacman does not know about them.
+post_remove() {
+  rm -rf /usr/share/fonts/SF-Pro
+  fc-cache -f
+}

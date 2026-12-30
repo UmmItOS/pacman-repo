@@ -1,0 +1,18 @@
+pkgbase = apple-fonts
+	pkgdesc = Downloads SF Pro from Apple and installs it for every user
+	pkgver = 1.0.0
+	pkgrel = 1
+	url = https://github.com/UmmItOS/apple-font
+	install = apple-fonts.install
+	arch = any
+	license = MIT
+	depends = 7zip
+	depends = bash
+	depends = coreutils
+	depends = curl
+	depends = findutils
+	depends = fontconfig
+	source = apple-fonts-1.0.0.tar.gz::https://github.com/UmmItOS/apple-font/archive/refs/tags/v1.0.0.tar.gz
+	sha256sums = 24798de909f272e8e63b36c45410b60d3f49a0fd00ed01cbf71dc5aa95e5e6c8
+
+pkgname = apple-fonts

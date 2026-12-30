@@ -45,17 +45,15 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: repo
-      # Not flagged as a pre-release: releases/latest/download skips those.
+      # Every publish is a new release. gh uploads all files to a draft and then publishes it, so
+      # releases/latest/download moves from one complete set to the next, never through a missing db.
+      # The new release also keeps every package published before, because users may still have the
+      # old list. Those keep their bytes: cmp stops the run if build.sh built one of them again.
       - run: |
-          gh release view repo >/dev/null 2>&1 ||
-            gh release create repo --latest --title Preview --notes 'Preview of the [ummitos] pacman repository.'
-      # Never replace a published package: --clobber deletes it first, and users have its checksum.
-      # An interrupted upload leaves an asset that is not "uploaded". That one is replaced.
-      # The db goes last so it never points at a package that is not there yet.
-      - run: |
-          shopt -s nullglob
-          published=$(gh release view repo --json assets --jq '.assets[] | select(.state == "uploaded").name')
-          for file in *.pkg.tar.zst ummitos.files ummitos.db; do
-            [[ $file == *.pkg.tar.zst ]] && grep -qxF "$file" <<<"$published" && continue
-            gh release upload repo "$file" --clobber
+          gh release download --dir old --pattern '*.pkg.tar.zst'
+          for file in old/*; do
+            [[ ! -e ${file##*/} ]] || cmp "$file" "${file##*/}"
           done
+          cp old/* .
+          gh release create "repo-$(date -u +%Y%m%d-%H%M%S)" ./*.pkg.tar.zst ummitos.db ummitos.files \
+            --latest --notes 'The [ummitos] pacman repository. See the README for how to use it.'

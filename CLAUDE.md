@@ -42,16 +42,17 @@ pacman -Sl ummitos --config "$T/pacman.conf" --dbpath "$T/db"
 A push to `main` that touches a `PKGBUILD`, `build.sh` or the workflow runs `.github/workflows/publish.yml`. It has two jobs:
 
 1. `build` runs `build.sh` in an Arch container. It executes upstream code, so it must never get a write token.
-2. `publish` uploads `out/` to the single release tagged `repo`, with the database last so it never lists a missing package.
+2. `publish` creates a new release `repo-<date>-<time>` with `out/` and every package published before. `gh` fills it as a draft and then publishes it, so users move from one complete set to the next.
 
 Rules that follow from this:
 
 - **Bump `pkgver` or `pkgrel` on every PKGBUILD change.** `build.sh` downloads a version that is already published instead of building it, so an unbumped change is never released.
 - Never rebuild or replace a published package file: users already have its checksum. After changing `build.sh` or the workflow, run `.claude/skills/verify-publish-order/check.sh`.
 - `build.sh` only finds `*/*/PKGBUILD`. Any other depth is silently skipped.
-- Keep the `repo` release, and never flag it as a pre-release. Users' `Server` URL is `releases/latest/download`, which skips pre-releases.
+- Never edit a published release, flag it as a pre-release or draft, or create a release here for anything else. Users' `Server` URL is `releases/latest/download`.
+- Old releases can be deleted by hand, but not the latest one, and not within an hour of a publish: GitHub's cache still sends users to the one before.
 - `ummitos.db` must match the `[ummitos]` section name in users' `pacman.conf`.
-- Deleting a package directory drops it from the database, but its old files stay in the release until removed by hand.
+- Deleting a package directory drops it from the database, but its old files are carried into every new release.
 
 ## Package conventions
 

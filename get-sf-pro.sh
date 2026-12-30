@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
-# Download Apple's SF Pro from Apple, check it, and install it for the current user.
+# Download Apple's SF Pro from Apple, check it, and install it: for everyone as root, otherwise for the current user.
 set -euo pipefail
 
 URL=https://devimages-cdn.apple.com/design/resources/download/SF-Pro.dmg
 SHA256=5b916588257c288c3b3c84a913de8d5268a96e9a6a098a1f8d916042874605c6
-DEST=${XDG_DATA_HOME:-$HOME/.local/share}/fonts/SF-Pro
+if ((EUID == 0)); then DEST=/usr/share/fonts/SF-Pro; else DEST=${XDG_DATA_HOME:-$HOME/.local/share}/fonts/SF-Pro; fi
+
+if [[ -f $DEST/.sha256 && $(< "$DEST/.sha256") == "$SHA256" ]]; then
+	echo "already installed in $DEST"
+	exit 0
+fi
 
 for tool in curl 7z sha256sum fc-cache fc-match; do
 	command -v "$tool" > /dev/null || { echo "missing: $tool" >&2; exit 1; }
 done
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+trap 'rm -rf "$work" "$DEST.new"' EXIT
 cd "$work"
 
 curl -fsSL --retry 2 -o SF-Pro.dmg "$URL"
@@ -24,13 +29,17 @@ echo "$SHA256  SF-Pro.dmg" | sha256sum -c --quiet - \
 7z x -y SFProFontsPackage.pkg/Payload > /dev/null
 7z x -y 'Payload~' > /dev/null
 
-rm -rf "$DEST"
-mkdir -p "$DEST"
-find . -path '*/Library/Fonts/*' -type f \( -name '*.otf' -o -name '*.ttf' \) -exec cp {} "$DEST"/ \;
+mapfile -t fonts < <(find . -path '*/Library/Fonts/*' -type f \( -name '*.otf' -o -name '*.ttf' \))
+((${#fonts[@]})) || { echo "no fonts found in the image" >&2; exit 1; }
 
-count=$(find "$DEST" -maxdepth 1 -type f | wc -l)
-[ "$count" -gt 0 ] || { echo "no fonts found in the image" >&2; exit 1; }
+# Fill a new folder, then swap: a failed copy leaves the old fonts alone. .sha256 marks a complete install.
+rm -rf "$DEST.new"
+install -d -m 755 "$DEST.new"
+install -m 644 "${fonts[@]}" "$DEST.new"/
+echo "$SHA256" > "$DEST.new/.sha256"
+rm -rf "$DEST"
+mv "$DEST.new" "$DEST"
 
 fc-cache -f "$DEST"
-echo "installed $count files to $DEST"
+echo "installed ${#fonts[@]} files to $DEST"
 echo "fc-match \"SF Pro Text\" -> $(fc-match "SF Pro Text")"

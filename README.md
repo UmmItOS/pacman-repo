@@ -1,6 +1,6 @@
 # get-sf-pro
 
-Downloads Apple's SF Pro from Apple's own server, checks it against a pinned SHA-256, and installs it for the current user in `~/.local/share/fonts/SF-Pro` (`$XDG_DATA_HOME/fonts/SF-Pro` when that is set). No root is needed.
+Downloads Apple's SF Pro from Apple's own server, checks it against a pinned SHA-256, and installs it for the current user in `~/.local/share/fonts/SF-Pro` (`$XDG_DATA_HOME/fonts/SF-Pro` when that is set). No root is needed. Run as root, it installs for everyone in `/usr/share/fonts/SF-Pro`.
 
 This repo holds no font files. The script fetches them at run time, the same way the AUR package `otf-apple-sf-pro` does. SF Pro is under Apple's font licence, which does not allow redistribution; read it at `https://developer.apple.com/fonts/`.
 
@@ -12,8 +12,12 @@ This repo holds no font files. The script fetches them at run time, the same way
 
 It needs `curl`, `7zip` (`7z`), `sha256sum` and `fontconfig` (`fc-cache`, `fc-match`). On Arch: `sudo pacman -S --needed curl 7zip fontconfig`. Arch's old `p7zip` package was replaced by `7zip`.
 
-Running it again replaces the `SF-Pro` folder, so a font you put there by hand is removed.
+Running it again does nothing while the pinned SHA-256 matches the installed one, recorded in `SF-Pro/.sha256`. To force a reinstall, delete that file. An install replaces the `SF-Pro` folder, so a font you put there by hand is removed.
 
 ## When it stops with a checksum error
 
 Apple replaced the disk image. Check the new file yourself, then put its new `sha256sum` into `SHA256` in the script.
+
+## Licence
+
+The script is under the MIT licence, see `LICENSE`. That does not cover the fonts, which stay under Apple's licence.

@@ -22,7 +22,7 @@ makepkg --printsrcinfo > .SRCINFO
 ./build.sh
 
 # Lint
-shellcheck build.sh
+shellcheck build.sh core-packages/apple-fonts/get-sf-pro.sh
 
 # Remove build artifacts from package directories (-a all, -d dry run, -f no prompt)
 ./cleanup.sh -a
@@ -55,8 +55,9 @@ Rules that follow from this:
 
 ## Package conventions
 
-- A package directory holds only a `PKGBUILD`, its generated `.SRCINFO` and, if needed, a `<pkgname>.install` script. Never edit `.SRCINFO` by hand.
+- A package directory holds a `PKGBUILD`, its generated `.SRCINFO` and, if needed, a `<pkgname>.install` script and our own source files. Never edit `.SRCINFO` by hand.
 - The first line is `# Maintainer: <name> <email>`, taken from `git config user.name` and `user.email`.
-- `source=` pulls a versioned upstream tarball, and `sha256sums=` must match it.
+- `source=` pulls a versioned upstream tarball, or lists our own files next to the `PKGBUILD` (as `apple-fonts` does). `sha256sums=` must match either way.
+- When Apple replaces the SF Pro image, check the new file, update `SHA256` in `core-packages/apple-fonts/get-sf-pro.sh`, bump `pkgver` and run `updpkgsums`.
 - Kali-sourced packages extract into `$pkgname-kali-$pkgver-0kali1`, not the usual `$pkgname-$pkgver`. Mind the `cd` path in `build`/`check`/`package`.
 - Keep `check()` minimal, or skip it where upstream tests are slow or absent.
